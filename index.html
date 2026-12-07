@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SMP Szolgálat (offline)</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#1f3a5f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="SMP Szolgálat">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header id="top">
+  <div class="brand">🚓 <span id="orgName">SMP Szolgálat</span></div>
+  <div class="badges">
+    <span id="netBadge" class="badge">…</span>
+  </div>
+</header>
+
+<main id="app"></main>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<dialog id="loginDlg">
+  <form method="dialog" id="loginForm">
+    <h2>Belépés</h2>
+    <p class="muted">A törzsadatok frissítéséhez és a szinkronizáláshoz online belépés kell.
+      Az igazolványszámot az eszköz nem tárolja.</p>
+    <label class="fld">
+      <span>Polgárőr igazolványszám</span>
+      <input id="cardInput" type="password" autocomplete="off" autocapitalize="characters" inputmode="text">
+    </label>
+    <p id="loginErr" class="err"></p>
+    <div class="row">
+      <button type="button" id="loginCancel" class="btn">Mégse</button>
+      <button type="submit" id="loginGo" class="btn primary">Belépés</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
