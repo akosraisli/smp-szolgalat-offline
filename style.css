@@ -49,7 +49,7 @@ fieldset:disabled input,fieldset:disabled select,fieldset:disabled textarea{ opa
 .errbox{ border:1px solid var(--err); color:var(--err); border-radius:10px; padding:10px 12px; margin:0 0 12px; }
 .bar{ position:fixed; left:0; right:0; bottom:0; z-index:5; display:flex; gap:8px; justify-content:center;
   padding:10px 14px calc(env(safe-area-inset-bottom,0px) + 10px); background:var(--card); border-top:1px solid var(--line); }
-.bar .btn{ flex:1; max-width:260px; }
+.bar .btn{ flex:1; max-width:260px; padding:10px 6px; font-size:.92rem; }
 #toast{ position:fixed; left:50%; bottom:calc(env(safe-area-inset-bottom,0px) + 84px); transform:translateX(-50%);
   background:#222; color:#fff; padding:10px 16px; border-radius:10px; opacity:0; pointer-events:none;
   transition:opacity .2s; max-width:90vw; text-align:center; z-index:20; }

@@ -11,7 +11,7 @@
   var SERVICE_MODES = ["Gyalog", "Kerékpár", "Roller", "Ló", "Otthon", "Egyesületi jármű", "Saját jármű"];
   var MODE_VEHICLE = "Egyesületi jármű";
   var MODE_PRIVATE = "Saját jármű";
-  var STATUS_LABEL = { draft: "Piszkozat", queued: "Küldésre vár", synced: "Szinkronizálva", error: "Hiba" };
+  var STATUS_LABEL = { draft: "Piszkozat", queued: "Küldésre vár", synced: "Szinkronizálva", closed: "Lezárva", error: "Hiba" };
 
   var S = {
     ref: null,            // letöltött törzsadatok
@@ -147,6 +147,11 @@
       var dlg = $("#loginDlg"), input = $("#cardInput"), errEl = $("#loginErr");
       var form = $("#loginForm"), cancel = $("#loginCancel"), go = $("#loginGo");
       input.value = ""; errEl.textContent = "";
+      var hint = $("#loginHint");
+      if (hint) {
+        var closing = S.services.some(function (v) { return v.closeRequested && (v.status === "queued" || v.status === "error"); });
+        hint.textContent = closing ? "Lezárásra váró szolgálat van: a szolgálatvezető igazolványszámával lépj be." : "";
+      }
       if (!dlg.open) dlg.showModal();
       input.focus();
 
@@ -218,12 +223,16 @@
       createdAtClient: nowIso(),
       updatedAtClient: nowIso(),
       persisted: false,
+      revision: 0,
+      closeRequested: false,
+      closedAtClient: "",
+      returns: {},
       data: {
         date: todayStr(), city: (S.ref && S.ref.defaultCity) || "", tik: "", startTime: "", endTime: "",
         serviceType: "Figyelő-Járőrszolgálat", serviceMode: "Gyalog",
         vehicleId: "", privatePlate: "", startKm: "", endKm: "",
         leaderId: "", eventName: "", extraordinary: "Nem", extraordinaryNote: "",
-        note: "", equipmentChecked: false
+        note: "", equipmentChecked: false, fixedChecked: false
       },
       autoKm: "",
       members: [],
@@ -236,6 +245,66 @@
 
   function isActiveFlag(v) {
     return v !== false && String(v).toUpperCase() !== "FALSE";
+  }
+
+  function fixedItemsFor(s) {
+    var x = s.data;
+    if (x.serviceMode !== MODE_VEHICLE || !x.vehicleId) return [];
+    return ((S.ref && S.ref.fixedEquipmentByVehicle) || {})[String(x.vehicleId)] || [];
+  }
+
+  /* A webes lezárás visszavételi naplójának megfelelő tételek:
+   * kiegészítő eszközök + a fix felszerelés eltérései (vagy egy összesítő sor). */
+  function buildReturns(s) {
+    var items = [];
+
+    (s.equipment || []).forEach(function (e) {
+      var r = (s.returns || {})[e.inventoryId] || {};
+      var issued = Number(e.quantity || 1);
+      var qty = (r.qty === undefined || r.qty === "") ? issued : Number(r.qty);
+      items.push({
+        inventoryId: String(e.inventoryId || ""),
+        equipmentName: String(e.equipmentName || ""),
+        issuedQuantity: issued,
+        returnedQuantity: qty,
+        condition: r.condition || "Rendben",
+        note: String(r.note || "").trim()
+      });
+    });
+
+    var fixed = fixedItemsFor(s);
+    if (fixed.length && s.data.fixedChecked) {
+      var withIssue = fixed.filter(function (f) {
+        return s.issues && s.issues[f.inventoryId] && s.issues[f.inventoryId].issueType;
+      });
+      if (withIssue.length) {
+        withIssue.forEach(function (f) {
+          var is = s.issues[f.inventoryId];
+          var missing = is.issueType === "Hiányzik";
+          var issued = Math.max(1, Number(f.quantity || 1));
+          items.push({
+            inventoryId: String(f.inventoryId),
+            equipmentName: String(f.equipmentName || is.equipmentName || ""),
+            issuedQuantity: issued,
+            returnedQuantity: missing ? 0 : issued,
+            condition: missing ? "Hiányzik" : "Hibás",
+            note: String(is.note || "").trim() || (missing
+              ? "A fix szolgálati eszköz a visszavételkor hiányzott."
+              : "A fix szolgálati eszköz a visszavételkor sérült vagy hibás volt.")
+          });
+        });
+      } else {
+        items.push({
+          inventoryId: "FIX-ALAPFELSZERELÉS",
+          equipmentName: "Fix szolgálati alapfelszerelés – összesítő ellenőrzés",
+          issuedQuantity: fixed.length,
+          returnedQuantity: fixed.length,
+          condition: "Rendben",
+          note: "A szolgálatvezető ellenőrizte: minden fix szolgálati eszköz hiánytalanul megvan és működőképes."
+        });
+      }
+    }
+    return items;
   }
 
   function buildPayload(s) {
@@ -257,8 +326,12 @@
       };
     });
 
+    // Eltérés csak a jármű fix eszközeihez rögzíthető (a webes felülettel azonos).
+    var fixedIds = {};
+    fixedItemsFor(s).forEach(function (f) { fixedIds[f.inventoryId] = true; });
+
     var issues = Object.keys(s.issues || {}).filter(function (inv) {
-      return s.issues[inv] && s.issues[inv].issueType;
+      return fixedIds[inv] && s.issues[inv] && s.issues[inv].issueType;
     }).map(function (inv) {
       return {
         inventoryId: inv,
@@ -271,6 +344,10 @@
     return {
       clientId: s.clientId,
       createdAtClient: s.createdAtClient,
+      revision: s.revision || 1,
+      close: s.closeRequested
+        ? { requested: true, closedAtClient: s.closedAtClient || nowIso(), returns: buildReturns(s) }
+        : undefined,
       service: {
         date: x.date, city: x.city, tik: x.tik, startTime: x.startTime, endTime: x.endTime,
         serviceType: x.serviceType, serviceMode: x.serviceMode,
@@ -317,6 +394,35 @@
     if (x.extraordinary === "Igen" && !String(x.extraordinaryNote || "").trim()) {
       errs.push("Rendkívüli esemény esetén add meg a leírást.");
     }
+    return errs;
+  }
+
+  // Már szinkronizált (szerveren létező) szolgálat módosítása legalább 2. revízió,
+  // így a szerver az első verzióban feltöltött sorokat sem tekinti duplikátumnak.
+  function nextRevision(d) {
+    return Math.max((d.revision || 0) + 1, d.serverId ? 2 : 1);
+  }
+
+  function validateClose(s) {
+    var errs = validateDraft(s), x = s.data;
+    if (!x.endTime) errs.push("A lezáráshoz meg kell adni a szolgálat végét.");
+    if (x.serviceMode === MODE_VEHICLE) {
+      if (x.endKm === "" || x.endKm == null) errs.push("A lezáráshoz meg kell adni az érkező kilométeróra állását.");
+      if (fixedItemsFor(s).length && !x.fixedChecked) {
+        errs.push("Lezárás előtt jelöld be a fix szolgálati eszközök ellenőrzését.");
+      }
+    }
+    (s.equipment || []).forEach(function (e) {
+      var r = (s.returns || {})[e.inventoryId] || {};
+      var issued = Number(e.quantity || 1);
+      var q = (r.qty === undefined || r.qty === "") ? issued : Number(r.qty);
+      var label = e.equipmentName || e.inventoryId;
+      if (!Number.isInteger(q) || q < 0 || q > issued) errs.push("Ellenőrizd a visszahozott darabszámot: " + label);
+      var c = r.condition || "Rendben";
+      if ((c === "Hibás" || c === "Hiányzik") && !String(r.note || "").trim()) {
+        errs.push("Hiány vagy hiba esetén adj meg megjegyzést: " + label);
+      }
+    });
     return errs;
   }
 
@@ -367,6 +473,9 @@
   function renderHome(app) {
     var pending = S.services.filter(function (s) { return s.status === "queued" || s.status === "error"; }).length;
     var refInfo = S.ref ? "Törzsadatok: " + fmtDateTime(S.ref.fetchedAt) : "Még nincsenek törzsadatok letöltve.";
+    var closePending = S.services.some(function (s) { return s.closeRequested && (s.status === "queued" || s.status === "error"); });
+    var closeHint = closePending
+      ? '<p class="muted" style="margin:8px 0 0">🔒 Lezárásra váró szolgálat van: ezt a szolgálatvezető igazolványszámával belépve kell szinkronizálni.</p>' : "";
     var cfgWarn = (!CFG.API_URL || /IDE_KERUL/.test(CFG.API_URL))
       ? '<div class="errbox">Az API_URL még nincs beállítva a config.js fájlban.</div>' : "";
 
@@ -383,7 +492,7 @@
         '<span class="chip ' + esc(s.status) + '">' + esc(STATUS_LABEL[s.status] || s.status) + "</span>" +
         '<div class="row end" style="margin-top:8px">' +
         '<button class="btn small" data-act="open" data-id="' + esc(s.clientId) + '">' +
-        (s.status === "synced" ? "Megnyitás" : "Szerkesztés") + "</button>" +
+        (s.status === "closed" ? "Megnyitás" : (s.status === "synced" ? "Szerkesztés / lezárás" : "Szerkesztés")) + "</button>" +
         '<button class="btn small danger" data-act="del" data-id="' + esc(s.clientId) + '">Törlés</button>' +
         "</div></div></div>";
     }).join("");
@@ -394,7 +503,7 @@
       '<button class="btn" data-act="sync"' + (S.busy ? " disabled" : "") + '>🔄 Szinkronizálás' +
       (pending ? " (" + pending + ")" : "") + "</button>" +
       "</div>" +
-      '<p class="muted" style="margin:10px 0 0">' + esc(refInfo) + "</p>" +
+      '<p class="muted" style="margin:10px 0 0">' + esc(refInfo) + "</p>" + closeHint +
       '<div class="row" style="margin-top:8px">' +
       '<button class="btn small" data-act="refresh">Törzsadatok frissítése</button>' +
       '<button class="btn small" data-act="export">Mentés fájlba</button>' +
@@ -425,7 +534,8 @@
 
   function renderForm(app) {
     var d = S.draft, x = d.data, ref = S.ref || {};
-    var locked = d.status === "synced";
+    var locked = d.status === "closed";
+    d.returns = d.returns || {};
     var isVeh = x.serviceMode === MODE_VEHICLE, isPriv = x.serviceMode === MODE_PRIVATE;
 
     var leaders = (ref.leaders || []).slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name), "hu"); });
@@ -474,9 +584,35 @@
         "Fix eszközök csak egyesületi járműnél vannak.") + "</p>";
 
     var addedHtml = d.equipment.map(function (e, i) {
-      return equipRow(e).replace(/<\/div>$/, "") +
-        '<div class="row end"><button type="button" class="btn small danger" data-act="rmEq" data-i="' + i + '">Eltávolítás</button></div></div>';
+      return '<div class="orgrow"><div class="row" style="justify-content:space-between">' +
+        "<span>" + esc(e.inventoryId) + " – " + esc(e.equipmentName) + " (" + esc(e.quantity) + " db)</span>" +
+        '<button type="button" class="btn small danger" data-act="rmEq" data-i="' + i + '">Eltávolítás</button></div></div>';
     }).join("") || '<p class="muted">Nincs kiegészítő eszköz.</p>';
+
+    // Lezárás kártya
+    var returnsHtml = d.equipment.map(function (e) {
+      var r = d.returns[e.inventoryId] || {};
+      var issued = Number(e.quantity || 1);
+      var qty = (r.qty === undefined || r.qty === "") ? issued : r.qty;
+      var cond = r.condition || "Rendben";
+      function opt(v, t) { return '<option value="' + v + '"' + (cond === v ? " selected" : "") + ">" + t + "</option>"; }
+      return '<div class="orgrow"><strong>' + esc(e.inventoryId) + " – " + esc(e.equipmentName) + "</strong>" +
+        '<div class="grid" style="margin-top:6px">' +
+        fld("Visszahozott darab (kiadva: " + issued + ")",
+          '<input type="number" min="0" max="' + issued + '" step="1" data-ret="' + esc(e.inventoryId) + '" data-retf="qty" value="' + esc(qty) + '">') +
+        fld("Állapot", '<select data-ret="' + esc(e.inventoryId) + '" data-retf="condition">' +
+          opt("Rendben", "Rendben") + opt("Hibás", "Hibás / sérült") + opt("Hiányzik", "Hiányzik") + "</select>") +
+        '</div><input type="text" placeholder="Hiba vagy hiány rövid leírása" data-ret="' + esc(e.inventoryId) +
+        '" data-retf="note" value="' + esc(r.note || "") + '"></div>';
+    }).join("");
+
+    var closeHtml = '<div class="card"><h2>Lezárás</h2>' +
+      '<p class="muted">A lezáráshoz add meg a szolgálat végét' + (isVeh ? " és az érkező km-et" : "") +
+      ", majd rögzítsd az eszközök visszavételét. A tényleges lezárás a szinkronizáláskor történik, " +
+      "és csak a kijelölt szolgálatvezető belépésével sikerülhet.</p>" +
+      (fixed.length ? '<label class="lbl" style="margin:8px 0"><input type="checkbox" data-f="data.fixedChecked"' +
+        (x.fixedChecked ? " checked" : "") + ">A fix szolgálati eszközök visszavételét ellenőriztem</label>" : "") +
+      (returnsHtml ? "<h3>Kiegészítő eszközök visszavétele</h3>" + returnsHtml : "") + "</div>";
 
     var eqOptions = (ref.availableEquipment || []).map(function (e) {
       return '<option value="' + esc(e.inventoryId + " – " + e.equipmentName) + '"></option>';
@@ -530,11 +666,13 @@
       '<datalist id="eqList">' + eqOptions + "</datalist>" +
       '<input id="eqQty" type="number" min="1" value="1" style="flex:0 0 80px">' +
       '<button type="button" class="btn" data-act="addEq">Hozzáad</button></div></div>' +
+      (locked ? "" : closeHtml) +
       "</fieldset>" +
 
       '<div class="bar"><button class="btn" data-act="back">← Vissza</button>' +
       (locked ? "" : '<button class="btn" data-act="saveDraft">Piszkozat</button>' +
-        '<button class="btn primary" data-act="saveQueue">Küldésre kész</button>') + "</div>";
+        '<button class="btn" data-act="saveQueue">Küldésre kész</button>' +
+        '<button class="btn primary" data-act="saveClose">🔒 Lezárás</button>') + "</div>";
   }
 
   /* ---------------------------------------------------------- mezőkezelés */
@@ -556,7 +694,8 @@
 
   function markEdited() {
     var d = S.draft;
-    if (d.status === "queued" || d.status === "error") d.status = "draft";
+    if (d.status === "queued" || d.status === "error" || d.status === "synced") d.status = "draft";
+    d.closeRequested = false;
     scheduleSave();
   }
 
@@ -577,6 +716,9 @@
     var s = S.services.filter(function (v) { return v.clientId === id; })[0];
     if (!s) return;
     S.draft = clone(s);
+    S.draft.returns = S.draft.returns || {};
+    S.draft.revision = S.draft.revision || 0;
+    if (S.draft.data.fixedChecked === undefined) S.draft.data.fixedChecked = false;
     S.view = "form";
     render(); window.scrollTo(0, 0);
   }
@@ -633,15 +775,28 @@
         if (removed) delete d.issues[removed.inventoryId];
         markEdited(); render(); break;
       case "saveDraft":
-        d.status = "draft"; d.error = "";
+        d.status = "draft"; d.error = ""; d.closeRequested = false;
         persistDraft().then(function () { toast("Piszkozat mentve."); S.view = "home"; S.draft = null; render(); });
         break;
       case "saveQueue":
         var errs = validateDraft(d);
         if (errs.length) { toast(errs[0], true); alert("Hiányzó vagy hibás adatok:\n\n• " + errs.join("\n• ")); return; }
-        d.status = "queued"; d.error = "";
+        d.status = "queued"; d.error = ""; d.closeRequested = false;
+        d.revision = nextRevision(d);
         persistDraft().then(function () {
           toast("Elmentve – szinkronizáláskor feltöltődik.");
+          S.view = "home"; S.draft = null; render();
+          if (navigator.onLine && S.token) syncAll();
+        });
+        break;
+      case "saveClose":
+        var cerrs = validateClose(d);
+        if (cerrs.length) { toast(cerrs[0], true); alert("A lezáráshoz hiányzó vagy hibás adatok:\n\n• " + cerrs.join("\n• ")); return; }
+        if (!confirm("Lezárod a szolgálatot?\n\nA tényleges lezárás a szinkronizáláskor történik (ekkor megy ki az elnöki értesítés is). Lezárás után a szolgálat nem módosítható.")) return;
+        d.status = "queued"; d.error = ""; d.closeRequested = true; d.closedAtClient = nowIso();
+        d.revision = nextRevision(d);
+        persistDraft().then(function () {
+          toast("Lezárásra előkészítve – szinkronizáláskor zárul.");
           S.view = "home"; S.draft = null; render();
           if (navigator.onLine && S.token) syncAll();
         });
@@ -667,8 +822,11 @@
         if (!loggedIn) { stop = true; return; }
         return api("sync", { token: S.token, items: [buildPayload(s)] }).then(function (data) {
           var r = (data.results || [])[0] || {};
-          if (r.ok) { s.status = "synced"; s.serverId = r.serviceId; s.error = ""; s.syncedAt = nowIso(); ok++; }
-          else { s.status = "error"; s.error = r.error || "Ismeretlen hiba."; failed++; }
+          if (r.serviceId) s.serverId = r.serviceId;
+          if (r.ok) {
+            s.status = r.closed ? "closed" : "synced"; s.error = ""; s.syncedAt = nowIso();
+            s.closeRequested = false; ok++;
+          } else { s.status = "error"; s.error = r.error || "Ismeretlen hiba."; failed++; }
           return svcPut(clone(s));
         }, function (e) {
           if (e.session) { dropSession(); return next(i); }   // újra belépést kér, majd folytatja
@@ -712,6 +870,13 @@
       if (el.dataset.f) setField(el.dataset.f, el);
       else if (el.dataset.orgCount) { d.orgs[el.dataset.orgCount].count = el.value; markEdited(); }
       else if (el.dataset.issueNote) { d.issues[el.dataset.issueNote].note = el.value; markEdited(); }
+      else if (el.dataset.ret) {
+        var rid = el.dataset.ret;
+        d.returns = d.returns || {};
+        d.returns[rid] = d.returns[rid] || {};
+        d.returns[rid][el.dataset.retf] = el.value;
+        markEdited();
+      }
     });
 
     document.addEventListener("change", function (ev) {
@@ -761,6 +926,6 @@
   }
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { buildPayload: buildPayload, validateDraft: validateDraft, newDraft: newDraft, S: S };
+    module.exports = { buildPayload: buildPayload, validateDraft: validateDraft, validateClose: validateClose, nextRevision: nextRevision, newDraft: newDraft, S: S };
   }
 })();
