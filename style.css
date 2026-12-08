@@ -52,6 +52,7 @@ fieldset:disabled input,fieldset:disabled select,fieldset:disabled textarea{ bac
 .btn.danger{ background:#fef2f2; color:#991b1b; }
 .btn.small{ min-height:36px; padding:6px 12px; font-size:13px; }
 .btn.block{ display:block; width:100%; margin-top:12px; }
+a.btn{ display:flex; align-items:center; justify-content:center; text-decoration:none; text-align:center; }
 .btn:disabled{ opacity:.6; cursor:wait; }
 .row{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
 .row.end{ justify-content:flex-end; }

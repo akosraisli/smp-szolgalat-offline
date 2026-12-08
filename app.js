@@ -497,6 +497,13 @@
         "</div></div>";
     }).join("");
 
+    var links = extraLinks();
+    var linksHtml = links.length
+      ? '<div class="panel"><h2>További oldalak</h2>' + links.map(function (l) {
+          return '<a class="btn block" style="margin-top:8px" href="' + esc(l.u) + '" target="_blank" rel="noopener">' + esc(l.t) + "</a>";
+        }).join("") + '<div class="hint">Ezekhez internetkapcsolat kell.</div></div>'
+      : "";
+
     var memberBanner = (S.token && S.profile && S.profile.name)
       ? '<div class="member">Azonosított tag: ' + esc(S.profile.name) + "</div>" : "";
 
@@ -514,8 +521,25 @@
       "</div></div>" +
       '<div class="panel"><h2>Szolgálatok ezen az eszközön</h2>' +
       (list || '<div class="muted">Még nincs rögzített szolgálat.</div>') + "</div>" +
+      linksHtml +
       '<div class="hint">A szinkronizált szolgálatok a webes SMP-DNYR-ben „Tervezet” állapotban jelennek meg, ' +
       "a lezártak pedig lezárva. A hitelesítést a webes felületen kell elvégezni.</div>";
+  }
+
+  /* További oldalak: a webes rendszer oldalai ugyanazon az /exec címen érhetők el.
+   * A config.js-ben a LINKS tömbbel bővíthető (pl. a WordPress honlap címével). */
+  function extraLinks() {
+    var base = String(CFG.API_URL || "");
+    var list = [];
+    if (base && !/IDE_KERUL/.test(base)) {
+      list.push({ t: "SMP-DNYR – teljes webes felület", u: base });
+      list.push({ t: "Szolgálatkérés", u: base + "?page=service-request" });
+      list.push({ t: "Rendezvény-szolgálatkérés", u: base + "?page=event-service-request" });
+    }
+    (Array.isArray(CFG.LINKS) ? CFG.LINKS : []).forEach(function (l) {
+      if (l && l.u && l.t) list.push({ t: String(l.t), u: String(l.u) });
+    });
+    return list;
   }
 
   function fld(label, inner) { return '<label class="fld"><span>' + label + "</span>" + inner + "</label>"; }
