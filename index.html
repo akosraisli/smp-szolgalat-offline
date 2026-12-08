@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>SMP Szolgálat (offline)</title>
+<title>SMP Szolgálatnapló (offline)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<meta name="theme-color" content="#1f3a5f">
+<meta name="theme-color" content="#f3f5f8">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="SMP Szolgálat">
@@ -15,14 +15,22 @@
 </head>
 <body>
 
-<header id="top">
-  <div class="brand">🚓 <span id="orgName">SMP Szolgálat</span></div>
-  <div class="badges">
-    <span id="netBadge" class="badge">…</span>
-  </div>
-</header>
+<main class="wrap"><section class="card">
 
-<main id="app"></main>
+  <header class="brand">
+    <div class="brand-line">
+      <div class="shield">🛡️</div>
+      <div class="brand-text">
+        <h1>Szolgálatnapló</h1>
+        <div class="sub" id="orgName">Szent Márton Polgárőr Egyesület</div>
+      </div>
+      <span id="netBadge" class="badge">…</span>
+    </div>
+  </header>
+
+  <div id="app" class="section"></div>
+
+</section></main>
 
 <div id="toast" role="status" aria-live="polite"></div>
 
@@ -32,8 +40,8 @@
     <p class="muted">A törzsadatok frissítéséhez és a szinkronizáláshoz online belépés kell.
       Az igazolványszámot az eszköz nem tárolja.</p>
     <label class="fld">
-      <span>Polgárőr igazolványszám</span>
-      <input id="cardInput" type="password" autocomplete="off" autocapitalize="characters" inputmode="text">
+      <span>Polgárőr igazolványszáma</span>
+      <input id="cardInput" type="password" autocomplete="off" autocapitalize="characters" maxlength="60" placeholder="Igazolványszám">
     </label>
     <p id="loginHint" class="muted"></p>
     <p id="loginErr" class="err"></p>

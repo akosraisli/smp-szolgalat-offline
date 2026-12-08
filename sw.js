@@ -1,7 +1,7 @@
 /* SMP offline szolgálati modul – service worker
  * Az alkalmazás fájljait gyorsítótárból szolgálja ki (offline is indul),
  * a háttérben frissíti őket. Verzióváltáskor növeld a CACHE nevét. */
-const CACHE = "smp-offline-v2";
+const CACHE = "smp-offline-v3";
 const ASSETS = [
   "./", "./index.html", "./app.js", "./style.css", "./config.js",
   "./manifest.webmanifest", "./icon.svg", "./icon-192.png", "./icon-512.png",

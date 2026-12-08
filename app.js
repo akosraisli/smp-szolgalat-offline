@@ -475,44 +475,47 @@
     var refInfo = S.ref ? "Törzsadatok: " + fmtDateTime(S.ref.fetchedAt) : "Még nincsenek törzsadatok letöltve.";
     var closePending = S.services.some(function (s) { return s.closeRequested && (s.status === "queued" || s.status === "error"); });
     var closeHint = closePending
-      ? '<p class="muted" style="margin:8px 0 0">🔒 Lezárásra váró szolgálat van: ezt a szolgálatvezető igazolványszámával belépve kell szinkronizálni.</p>' : "";
+      ? '<div class="hint">🔒 Lezárásra váró szolgálat van: ezt a szolgálatvezető igazolványszámával belépve kell szinkronizálni.</div>' : "";
     var cfgWarn = (!CFG.API_URL || /IDE_KERUL/.test(CFG.API_URL))
       ? '<div class="errbox">Az API_URL még nincs beállítva a config.js fájlban.</div>' : "";
 
     var list = sortedServices().map(function (s) {
       var x = s.data;
       var who = leaderName(x.leaderId);
-      return '<div class="item"><div>' +
+      return '<div class="item"><div class="item-main"><div>' +
         "<strong>" + esc(x.date || "–") + " " + esc(x.startTime || "") + "</strong> · " + esc(x.city || "–") +
         '<div class="muted">' + esc(x.serviceType) + " · " + esc(x.serviceMode) +
         (who ? " · " + esc(who) : "") + "</div>" +
         (s.serverId ? '<div class="muted">Azonosító: ' + esc(s.serverId) + "</div>" : "") +
         (s.error ? '<div class="err">' + esc(s.error) + "</div>" : "") +
-        '</div><div style="text-align:right">' +
-        '<span class="chip ' + esc(s.status) + '">' + esc(STATUS_LABEL[s.status] || s.status) + "</span>" +
-        '<div class="row end" style="margin-top:8px">' +
+        '</div>' +
+        '<span class="chip ' + esc(s.status) + '">' + esc(STATUS_LABEL[s.status] || s.status) + "</span></div>" +
+        '<div class="row" style="margin-top:10px">' +
         '<button class="btn small" data-act="open" data-id="' + esc(s.clientId) + '">' +
         (s.status === "closed" ? "Megnyitás" : (s.status === "synced" ? "Szerkesztés / lezárás" : "Szerkesztés")) + "</button>" +
         '<button class="btn small danger" data-act="del" data-id="' + esc(s.clientId) + '">Törlés</button>' +
-        "</div></div></div>";
+        "</div></div>";
     }).join("");
 
-    app.innerHTML = cfgWarn +
-      '<div class="card"><div class="row">' +
-      '<button class="btn primary" data-act="new">➕ Új szolgálat</button>' +
-      '<button class="btn" data-act="sync"' + (S.busy ? " disabled" : "") + '>🔄 Szinkronizálás' +
-      (pending ? " (" + pending + ")" : "") + "</button>" +
-      "</div>" +
-      '<p class="muted" style="margin:10px 0 0">' + esc(refInfo) + "</p>" + closeHint +
-      '<div class="row" style="margin-top:8px">' +
+    var memberBanner = (S.token && S.profile && S.profile.name)
+      ? '<div class="member">Azonosított tag: ' + esc(S.profile.name) + "</div>" : "";
+
+    app.innerHTML = cfgWarn + memberBanner +
+      '<div class="panel">' +
+      '<button class="btn primary block" style="margin-top:0" data-act="new">➕ Új szolgálat</button>' +
+      '<button class="btn primary block" data-act="sync"' + (S.busy ? " disabled" : "") + ">" +
+      (S.busy ? "⏳ Szinkronizálás…" : "🔄 Szinkronizálás" + (pending ? " (" + pending + ")" : "")) + "</button>" +
+      closeHint +
+      '<div class="hint">' + esc(refInfo) + "</div>" +
+      '<div class="row" style="margin-top:12px">' +
       '<button class="btn small" data-act="refresh">Törzsadatok frissítése</button>' +
       '<button class="btn small" data-act="export">Mentés fájlba</button>' +
       (S.token ? '<button class="btn small" data-act="logout">Kilépés</button>' : "") +
       "</div></div>" +
-      '<div class="card"><h2>Szolgálatok ezen az eszközön</h2>' +
-      (list || '<p class="muted">Még nincs rögzített szolgálat.</p>') + "</div>" +
-      '<p class="muted">A szinkronizált szolgálatok a webes SMP-DNYR-ben „Tervezet” állapotban jelennek meg; ' +
-      "a lezárást és a hitelesítést ott kell elvégezni.</p>";
+      '<div class="panel"><h2>Szolgálatok ezen az eszközön</h2>' +
+      (list || '<div class="muted">Még nincs rögzített szolgálat.</div>') + "</div>" +
+      '<div class="hint">A szinkronizált szolgálatok a webes SMP-DNYR-ben „Tervezet” állapotban jelennek meg, ' +
+      "a lezártak pedig lezárva. A hitelesítést a webes felületen kell elvégezni.</div>";
   }
 
   function fld(label, inner) { return '<label class="fld"><span>' + label + "</span>" + inner + "</label>"; }
@@ -606,7 +609,7 @@
         '" data-retf="note" value="' + esc(r.note || "") + '"></div>';
     }).join("");
 
-    var closeHtml = '<div class="card"><h2>Lezárás</h2>' +
+    var closeHtml = '<div class="panel"><h2>Lezárás</h2>' +
       '<p class="muted">A lezáráshoz add meg a szolgálat végét' + (isVeh ? " és az érkező km-et" : "") +
       ", majd rögzítsd az eszközök visszavételét. A tényleges lezárás a szinkronizáláskor történik, " +
       "és csak a kijelölt szolgálatvezető belépésével sikerülhet.</p>" +
@@ -623,25 +626,25 @@
 
     app.innerHTML = errBox + noRef +
       '<fieldset' + (locked ? " disabled" : "") + ">" +
-      '<div class="card"><h2>Alapadatok</h2><div class="grid">' +
-      fld("Dátum", inp("data.date", "date", x.date)) +
-      fld("Település", inp("data.city", "text", x.city)) +
-      fld("Szolgálat kezdete", inp("data.startTime", "time", x.startTime)) +
+      '<div class="panel"><h2>Alapadatok</h2><div class="grid">' +
+      fld("Dátum *", inp("data.date", "date", x.date)) +
+      fld("Település *", inp("data.city", "text", x.city)) +
+      fld("Szolgálat kezdete *", inp("data.startTime", "time", x.startTime)) +
       fld("TIK bejelentkezés", inp("data.tik", "time", x.tik)) +
       fld("Szolgálat vége", inp("data.endTime", "time", x.endTime)) +
-      fld("Szolgálatvezető", sel("data.leaderId", leaders.map(function (l) { return { v: l.id, t: l.name }; }), x.leaderId, { blank: "– válassz –" })) +
+      fld("Szolgálatvezető *", sel("data.leaderId", leaders.map(function (l) { return { v: l.id, t: l.name }; }), x.leaderId, { blank: "– válassz –" })) +
       fld("Szolgálat fajtája", sel("data.serviceType", SERVICE_TYPES, x.serviceType)) +
-      fld("Szolgálat módja", sel("data.serviceMode", SERVICE_MODES, x.serviceMode, { rerender: true })) +
+      fld("Szolgálat módja *", sel("data.serviceMode", SERVICE_MODES, x.serviceMode, { rerender: true })) +
       "</div>" +
       (isVeh ? '<div class="grid">' +
-        fld("Jármű", sel("data.vehicleId", vehicles.map(function (v) { return { v: v.id, t: (v.registration || "") + " – " + (v.name || "") }; }),
+        fld("Jármű *", sel("data.vehicleId", vehicles.map(function (v) { return { v: v.id, t: (v.registration || "") + " – " + (v.name || "") }; }),
           x.vehicleId, { blank: "– válassz –", rerender: true })) +
-        fld("Induló km", inp("data.startKm", "number", x.startKm, 'inputmode="numeric" min="0"')) +
+        fld("Induló km *", inp("data.startKm", "number", x.startKm, 'inputmode="numeric" min="0"')) +
         fld("Érkező km", inp("data.endKm", "number", x.endKm, 'inputmode="numeric" min="0"')) + "</div>" : "") +
-      (isPriv ? fld("Saját jármű rendszáma", inp("data.privatePlate", "text", x.privatePlate, 'autocapitalize="characters"')) : "") +
+      (isPriv ? fld("Saját jármű rendszáma *", inp("data.privatePlate", "text", x.privatePlate, 'autocapitalize="characters"')) : "") +
       "</div>" +
 
-      '<div class="card"><h2>Szolgálatot teljesítők</h2>' + (membersHtml || '<p class="muted">Még nincs hozzáadva tag.</p>') +
+      '<div class="panel"><h2>Szolgálatot teljesítők</h2>' + (membersHtml || '<p class="muted">Még nincs hozzáadva tag.</p>') +
       '<div class="row"><select id="memberPick" style="flex:1"><option value="">– tag kiválasztása –</option>' +
       memberChoices.map(function (o) { return '<option value="' + esc(o.v) + '">' + esc(o.t) + "</option>"; }).join("") +
       '</select><button type="button" class="btn" data-act="addMember">Hozzáad</button></div>' +
@@ -649,15 +652,15 @@
       '<div class="row"><input id="studentPick" type="text" placeholder="Név" style="flex:1">' +
       '<button type="button" class="btn" data-act="addStudent">Hozzáad</button></div></div>' +
 
-      '<div class="card"><h2>Kisegítő szervezetek</h2>' + orgsHtml + "</div>" +
+      '<div class="panel"><h2>Kisegítő szervezetek</h2>' + orgsHtml + "</div>" +
 
-      '<div class="card"><h2>Rendezvény, rendkívüli esemény</h2>' +
+      '<div class="panel"><h2>Rendezvény, rendkívüli esemény</h2>' +
       fld("Rendezvény", sel("data.eventName", events, x.eventName, { blank: "– nincs –" })) +
       fld("Rendkívüli esemény", sel("data.extraordinary", ["Nem", "Igen"], x.extraordinary, { rerender: true })) +
       (x.extraordinary === "Igen" ? fld("Rendkívüli esemény leírása", '<textarea data-f="data.extraordinaryNote">' + esc(x.extraordinaryNote) + "</textarea>") : "") +
       fld("Megjegyzés", '<textarea data-f="data.note">' + esc(x.note) + "</textarea>") + "</div>" +
 
-      '<div class="card"><h2>Eszközök</h2>' +
+      '<div class="panel"><h2>Eszközök</h2>' +
       '<label class="lbl" style="margin-bottom:8px"><input type="checkbox" data-f="data.equipmentChecked"' + (x.equipmentChecked ? " checked" : "") +
       ">Az alapfelszerelést ellenőriztem</label>" +
       "<h3>Fix szolgálati eszközök</h3>" + fixedHtml +
@@ -669,10 +672,10 @@
       (locked ? "" : closeHtml) +
       "</fieldset>" +
 
-      '<div class="bar"><button class="btn" data-act="back">← Vissza</button>' +
+      '<div class="bar"><div class="bar-in"><button class="btn" data-act="back">← Vissza</button>' +
       (locked ? "" : '<button class="btn" data-act="saveDraft">Piszkozat</button>' +
         '<button class="btn" data-act="saveQueue">Küldésre kész</button>' +
-        '<button class="btn primary" data-act="saveClose">🔒 Lezárás</button>') + "</div>";
+        '<button class="btn primary" data-act="saveClose">🔒 Lezárás</button>') + "</div></div>";
   }
 
   /* ---------------------------------------------------------- mezőkezelés */
